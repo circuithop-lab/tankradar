@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TankRadar — Live Fuel Prices (E10, E5, Diesel)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 22V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/>
+            <path d="M15 10h2a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2v0a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 4"/>
+            <path d="M3 22h12"/>
+            <path d="M7 9h4"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>TankRadar</h1>
+          <span class="brand-sub">Fuel Price Finder</span>
+        </div>
+      </div>
+
+      <!-- Location Search -->
+      <form class="search-bar" id="searchForm" autocomplete="off">
+        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"/>
+          <path d="m21 21-4.3-4.3"/>
+        </svg>
+        <input
+          type="text"
+          id="locationInput"
+          placeholder="Search city, ZIP, or street (e.g. Berlin, Munich, 10115)..."
+          aria-label="Search location"
+        />
+        <button type="button" class="icon-btn" id="geolocateBtn" title="Use my current location" aria-label="Use my current location">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/>
+          </svg>
+        </button>
+        <button type="submit" class="search-submit">Search</button>
+      </form>
+
+      <!-- Right Actions -->
+      <div class="topbar-actions">
+        <button type="button" class="mode-badge" id="apiSettingsBtn" title="Configure Tankerkönig API Key">
+          <span class="status-dot" id="modeDot"></span>
+          <span id="modeLabel">Demo Mode</span>
+        </button>
+        <button type="button" class="icon-btn-outline" id="refreshBtn" title="Refresh prices" aria-label="Refresh prices">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <path d="M21 3v6h-6"/>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn-outline" id="themeToggleBtn" title="Toggle dark mode" aria-label="Toggle dark mode">
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2m-7.07-2.93 1.41-1.41m11.32-11.32 1.41-1.41M2 12h2m16 0h2m-2.93 7.07-1.41-1.41M6.34 6.34 4.93 4.93"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mobile View Switcher (visible on mobile screens only) -->
+    <div class="mobile-view-bar" role="tablist" aria-label="Switch mobile view">
+      <button type="button" class="mobile-view-btn active" data-view="split" role="tab" aria-selected="true">Split</button>
+      <button type="button" class="mobile-view-btn" data-view="list" role="tab" aria-selected="false">List</button>
+      <button type="button" class="mobile-view-btn" data-view="map" role="tab" aria-selected="false">Map</button>
+    </div>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace" id="workspace" data-mobile-view="split">
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <!-- Quick City Pills -->
+        <div class="quick-cities" aria-label="Quick city presets">
+          <button type="button" class="city-pill active" data-city="Berlin" data-lat="52.5200" data-lng="13.4050">Berlin</button>
+          <button type="button" class="city-pill" data-city="Munich" data-lat="48.1351" data-lng="11.5820">Munich</button>
+          <button type="button" class="city-pill" data-city="Hamburg" data-lat="53.5511" data-lng="9.9937">Hamburg</button>
+          <button type="button" class="city-pill" data-city="Frankfurt" data-lat="50.1109" data-lng="8.6821">Frankfurt</button>
+          <button type="button" class="city-pill" data-city="Cologne" data-lat="50.9375" data-lng="6.9603">Cologne</button>
+        </div>
+
+        <!-- Controls Panel -->
+        <div class="controls-panel">
+          <!-- Fuel Type Segmented Control -->
+          <div class="fuel-tabs" role="tablist" aria-label="Select fuel type">
+            <button type="button" class="fuel-tab active" role="tab" aria-selected="true" data-fuel="e10">
+              <span class="fuel-name">E10</span>
+              <span class="fuel-min" id="tabMinE10">—</span>
+            </button>
+            <button type="button" class="fuel-tab" role="tab" aria-selected="false" data-fuel="e5">
+              <span class="fuel-name">E5</span>
+              <span class="fuel-min" id="tabMinE5">—</span>
+            </button>
+            <button type="button" class="fuel-tab" role="tab" aria-selected="false" data-fuel="diesel">
+              <span class="fuel-name">Diesel</span>
+              <span class="fuel-min" id="tabMinDiesel">—</span>
+            </button>
+          </div>
+
+          <!-- Filter Row -->
+          <div class="filter-row">
+            <div class="radius-control">
+              <label for="radiusSlider">Radius: <strong id="radiusValue">5 km</strong></label>
+              <input type="range" id="radiusSlider" min="2" max="20" step="1" value="5" />
+            </div>
+
+            <div class="sort-control">
+              <select id="sortSelect" aria-label="Sort stations">
+                <option value="price">Cheapest first</option>
+                <option value="dist">Nearest first</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Toggle Chips -->
+          <div class="toggle-row">
+            <label class="toggle-chip">
+              <input type="checkbox" id="openOnlyCheckbox" checked />
+              <span>Open now</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="favoritesOnlyCheckbox" />
+              <span>★ Favorites</span>
+            </label>
+            <div class="station-count" id="stationCount">Loading…</div>
+          </div>
+        </div>
+
+        <!-- Price Summary Strip -->
+        <div class="summary-strip" id="summaryStrip">
+          <div class="stat-box">
+            <span class="stat-label">Lowest</span>
+            <span class="stat-value stat-low" id="statLow">—</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Average</span>
+            <span class="stat-value" id="statAvg">—</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Highest</span>
+            <span class="stat-value stat-high" id="statHigh">—</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Save / 50L</span>
+            <span class="stat-value stat-save" id="statSave">—</span>
+          </div>
+        </div>
+
+        <!-- Station List -->
+        <div class="station-list" id="stationList" role="list">
+          <!-- Populated dynamically -->
+        </div>
+
+        <!-- Footer Attribution -->
+        <footer class="sidebar-footer">
+          <span id="lastUpdated">Updated just now</span>
+          <span>Data: <a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig (CC BY 4.0)</a></span>
+        </footer>
+      </aside>
+
+      <!-- Interactive Map Stage -->
+      <section class="map-stage" aria-label="Gas station map">
+        <div id="map"></div>
+
+        <!-- Search This Area Floating Button -->
+        <button type="button" class="search-area-btn hidden" id="searchAreaBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/>
+            <path d="m21 21-4.3-4.3"/>
+          </svg>
+          Search this area
+        </button>
+
+        <!-- Google Maps-style My Location Floating Button -->
+        <button type="button" class="map-locate-btn" id="mapGeolocateBtn" title="Show my current location" aria-label="Show my current location">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/>
+          </svg>
+        </button>
+
+        <!-- Price Legend -->
+        <div class="map-legend">
+          <span class="legend-item"><i class="dot dot-cheap"></i>Cheapest</span>
+          <span class="legend-item"><i class="dot dot-mid"></i>Average</span>
+          <span class="legend-item"><i class="dot dot-high"></i>Higher</span>
+        </div>
+
+        <!-- Floating Station Detail Drawer -->
+        <div class="detail-drawer hidden" id="detailDrawer" role="region" aria-label="Selected station details">
+          <button type="button" class="drawer-close" id="closeDrawerBtn" aria-label="Close details">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+          </button>
+
+          <div class="drawer-header">
+            <div class="drawer-brand-row">
+              <span class="brand-pill" id="drawerBrand">ARAL</span>
+              <span class="open-badge" id="drawerStatus">Open</span>
+              <span class="drawer-dist" id="drawerDist">1.2 km</span>
+            </div>
+            <h2 id="drawerName">Station Name</h2>
+            <p class="drawer-address" id="drawerAddress">Street 1, 10115 Berlin</p>
+          </div>
+
+          <div class="drawer-prices">
+            <div class="price-tile" data-fuel="e10" id="drawerTileE10">
+              <span class="tile-label">Super E10</span>
+              <span class="tile-price" id="drawerPriceE10">—</span>
+            </div>
+            <div class="price-tile" data-fuel="e5" id="drawerTileE5">
+              <span class="tile-label">Super E5</span>
+              <span class="tile-price" id="drawerPriceE5">—</span>
+            </div>
+            <div class="price-tile" data-fuel="diesel" id="drawerTileDiesel">
+              <span class="tile-label">Diesel</span>
+              <span class="tile-price" id="drawerPriceDiesel">—</span>
+            </div>
+          </div>
+
+          <!-- Interactive Fill-Up Cost Calculator -->
+          <div class="calculator-box">
+            <div class="calc-header">
+              <span>Fill-Up Estimator (<strong id="calcFuelLabel">E10</strong>)</span>
+              <span class="calc-liters"><strong id="calcLitersVal">50</strong> L</span>
+            </div>
+            <input type="range" id="tankSlider" min="10" max="90" step="5" value="50" />
+            <div class="calc-results">
+              <div>
+                <span class="calc-sub">Estimated Total</span>
+                <strong class="calc-total" id="calcTotal">€0.00</strong>
+              </div>
+              <div class="calc-savings-wrap">
+                <span class="calc-sub">vs. Area High</span>
+                <strong class="calc-savings" id="calcSavings">Save €0.00</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="drawer-actions">
+            <a href="#" target="_blank" rel="noopener" class="btn-primary" id="drawerNavigateBtn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="3 11 22 2 13 21 11 13 3 11"/>
+              </svg>
+              Directions
+            </a>
+            <button type="button" class="btn-secondary" id="drawerFavBtn">
+              <span id="drawerFavIcon">☆</span> Save
+            </button>
+            <button type="button" class="btn-secondary" id="drawerCopyBtn" title="Copy address">
+              Copy
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- API Key Settings Modal -->
+  <div class="modal-backdrop hidden" id="apiModal" role="dialog" aria-modal="true" aria-labelledby="apiModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="apiModalTitle">Fuel Data Source</h3>
+        <button type="button" class="icon-btn" id="closeModalBtn" aria-label="Close modal">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <p class="modal-desc">
+        TankRadar connects directly to the official <strong>Tankerkönig (MTS-K)</strong> API for German gas stations.
+        Without a personal API key, real station locations are shown with realistic simulated prices.
+      </p>
+      <form id="apiKeyForm">
+        <label class="field-label" for="apiKeyInput">Tankerkönig API Key (UUID)</label>
+        <input
+          type="text"
+          id="apiKeyInput"
+          class="text-input"
+          placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+          spellcheck="false"
+        />
+        <p class="field-hint">
+          Get a free personal key in seconds at
+          <a href="https://creativecommons.tankerkoenig.de/" target="_blank" rel="noopener">creativecommons.tankerkoenig.de</a>.
+          Your key is stored only in your browser's local storage.
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" id="clearApiKeyBtn">Use Demo Mode</button>
+          <button type="submit" class="btn-primary">Save &amp; Connect Live</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="app.js"></script>
+</body>
+</html>
