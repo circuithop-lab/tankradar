@@ -135,15 +135,30 @@ select {
   flex-shrink: 0;
 }
 
-.brand-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+.brand-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  transition: background 0.15s ease, padding 0.15s ease;
+}
+
+[data-theme="dark"] .brand-logo-wrap {
+  background: #ffffff;
+  padding: 4px 8px;
+}
+
+.brand-logo {
+  height: 30px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+
+.brand-divider {
+  width: 1px;
+  height: 24px;
+  background: var(--border-strong);
+  flex-shrink: 0;
 }
 
 .brand-text h1 {
@@ -337,46 +352,9 @@ select {
   z-index: 10;
 }
 
-/* Quick City Pills */
-.quick-cities {
-  display: flex;
-  gap: 6px;
-  padding: 12px 16px 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.quick-cities::-webkit-scrollbar {
-  display: none;
-}
-
-.city-pill {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  padding: 5px 11px;
-  border-radius: var(--radius-pill);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease;
-}
-
-.city-pill:hover {
-  border-color: var(--border-strong);
-  color: var(--text);
-}
-
-.city-pill.active {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--surface);
-}
-
 /* Controls Panel */
 .controls-panel {
-  padding: 6px 16px 12px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1444,15 +1422,23 @@ input[type="range"]::-webkit-slider-thumb {
 
   .brand {
     order: 1;
+    gap: 6px;
   }
 
-  .brand-icon {
-    width: 34px;
-    height: 34px;
+  [data-theme="dark"] .brand-logo-wrap {
+    padding: 2px 5px;
+  }
+
+  .brand-logo {
+    height: 22px;
+  }
+
+  .brand-divider {
+    height: 16px;
   }
 
   .brand-text h1 {
-    font-size: 15px;
+    font-size: 13.5px;
   }
 
   .brand-sub {
@@ -1549,12 +1535,8 @@ input[type="range"]::-webkit-slider-thumb {
   }
 
   /* Compact Controls on Mobile */
-  .quick-cities {
-    padding: 8px 12px 6px;
-  }
-
   .controls-panel {
-    padding: 4px 12px 10px;
+    padding: 8px 12px 10px;
     gap: 8px;
   }
 

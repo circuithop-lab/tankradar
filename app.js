@@ -88,7 +88,6 @@
     refreshBtn: document.getElementById("refreshBtn"),
     themeToggleBtn: document.getElementById("themeToggleBtn"),
 
-    cityPills: document.querySelectorAll(".city-pill"),
     fuelTabs: document.querySelectorAll(".fuel-tab"),
     tabMinE10: document.getElementById("tabMinE10"),
     tabMinE5: document.getElementById("tabMinE5"),
@@ -740,7 +739,6 @@
       const best = results[0];
       state.lat = parseFloat(best.lat);
       state.lng = parseFloat(best.lon);
-      dom.cityPills.forEach((p) => p.classList.remove("active"));
       closeDetailDrawer();
       showToast(`Showing stations near ${best.display_name.split(",")[0]}`);
       await fetchStations({ recenterMap: true });
@@ -812,7 +810,6 @@
           accuracy: pos.coords.accuracy,
         };
         dom.mapGeolocateBtn?.classList.add("active");
-        dom.cityPills.forEach((p) => p.classList.remove("active"));
         dom.locationInput.value = "My current location";
         closeDetailDrawer();
         renderUserLocationMarker();
@@ -874,19 +871,6 @@
 
     window.addEventListener("resize", () => {
       if (map) map.invalidateSize();
-    });
-
-    // Quick city pills
-    dom.cityPills.forEach((pill) => {
-      pill.addEventListener("click", () => {
-        dom.cityPills.forEach((p) => p.classList.remove("active"));
-        pill.classList.add("active");
-        state.lat = parseFloat(pill.dataset.lat);
-        state.lng = parseFloat(pill.dataset.lng);
-        dom.locationInput.value = pill.dataset.city;
-        closeDetailDrawer();
-        fetchStations({ recenterMap: true });
-      });
     });
 
     // Fuel tabs
@@ -956,7 +940,6 @@
       const center = map.getCenter();
       state.lat = center.lat;
       state.lng = center.lng;
-      dom.cityPills.forEach((p) => p.classList.remove("active"));
       fetchStations({ recenterMap: false });
     });
 
