@@ -168,6 +168,13 @@
       <!-- Interactive Map Stage -->
       <section class="map-stage" aria-label="Gas station map">
         <div id="map"></div>
+        <div id="gmap" class="hidden"></div>
+
+        <!-- Map / Satellite View Switcher -->
+        <div class="map-type-toggle" role="tablist" aria-label="Map view style">
+          <button type="button" class="map-type-btn active" data-map-type="map" role="tab" aria-selected="true">Map</button>
+          <button type="button" class="map-type-btn" data-map-type="satellite" role="tab" aria-selected="false">Satellite</button>
+        </div>
 
         <!-- Search This Area Floating Button -->
         <button type="button" class="search-area-btn hidden" id="searchAreaBtn">
@@ -267,7 +274,7 @@
   <div class="modal-backdrop hidden" id="apiModal" role="dialog" aria-modal="true" aria-labelledby="apiModalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="apiModalTitle">Fuel Data Source</h3>
+        <h3 id="apiModalTitle">Fuel &amp; Map Settings</h3>
         <button type="button" class="icon-btn" id="closeModalBtn" aria-label="Close modal">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
             <path d="M18 6 6 18M6 6l12 12"/>
@@ -275,11 +282,10 @@
         </button>
       </div>
       <p class="modal-desc">
-        TankRadar connects directly to the official <strong>Tankerkönig (MTS-K)</strong> API for German gas stations.
-        Without a personal API key, real station locations are shown with realistic simulated prices.
+        Keys are saved only in your browser's local storage and are never uploaded or shared.
       </p>
       <form id="apiKeyForm">
-        <label class="field-label" for="apiKeyInput">Tankerkönig API Key (UUID)</label>
+        <label class="field-label" for="apiKeyInput">Tankerkönig API Key (UUID — Live Fuel Prices)</label>
         <input
           type="text"
           id="apiKeyInput"
@@ -288,13 +294,30 @@
           spellcheck="false"
         />
         <p class="field-hint">
-          Get a free personal key in seconds at
+          Free personal key at
           <a href="https://creativecommons.tankerkoenig.de/" target="_blank" rel="noopener">creativecommons.tankerkoenig.de</a>.
-          Your key is stored only in your browser's local storage.
+          Leave blank for Demo Prices.
         </p>
+
+        <label class="field-label" for="gmapsKeyInput">Google Maps API Key (Map &amp; Satellite View)</label>
+        <input
+          type="text"
+          id="gmapsKeyInput"
+          class="text-input"
+          placeholder="AIzaSy..."
+          spellcheck="false"
+        />
+        <p class="field-hint">
+          For free prototyping, grab a
+          <a href="https://mapsplatform.google.com/maps-demo-key?utm_campaign=gmp_git_agentskills_v1" target="_blank" rel="noopener">Maps Demo Key</a>
+          (no billing required), or create a restricted key in
+          <a href="https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentskills_v1" target="_blank" rel="noopener">Google Cloud Console</a>.
+          Leave blank to use OpenStreetMap / Esri Satellite.
+        </p>
+
         <div class="modal-actions">
-          <button type="button" class="btn-secondary" id="clearApiKeyBtn">Use Demo Mode</button>
-          <button type="submit" class="btn-primary">Save &amp; Connect Live</button>
+          <button type="button" class="btn-secondary" id="clearApiKeyBtn">Reset to Defaults</button>
+          <button type="submit" class="btn-primary">Save Settings</button>
         </div>
       </form>
     </div>

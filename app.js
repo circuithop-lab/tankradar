@@ -11,6 +11,8 @@
 
   const STORAGE_KEYS = {
     apiKey: "tankradar_api_key",
+    gmapsKey: "tankradar_gmaps_key",
+    mapViewType: "tankradar_map_view_type",
     favorites: "tankradar_favorites",
     theme: "tankradar_theme",
   };
@@ -55,6 +57,9 @@
     openOnly: true,
     favoritesOnly: false,
     apiKey: localStorage.getItem(STORAGE_KEYS.apiKey) || "",
+    gmapsKey: localStorage.getItem(STORAGE_KEYS.gmapsKey) || "",
+    mapViewType: localStorage.getItem(STORAGE_KEYS.mapViewType) || "map", // 'map' | 'satellite'
+    mapEngine: "leaflet", // 'leaflet' | 'google'
     isLiveMode: false,
     stations: [],
     selectedId: null,
@@ -74,6 +79,16 @@
   let markersById = new Map();
   let suppressMoveEnd = false;
 
+  // Google Maps JavaScript API instances
+  let gmap = null;
+  let gmapLoadedKey = "";
+  let gmapRadiusCircle = null;
+  let gmapUserMarker = null;
+  let gmapUserAccuracyCircle = null;
+  let gmapMarkersById = new Map();
+  let GMapCircleClass = null;
+  let GMapAdvancedMarkerClass = null;
+
   // DOM References
   const dom = {
     searchForm: document.getElementById("searchForm"),
@@ -82,6 +97,9 @@
     mapGeolocateBtn: document.getElementById("mapGeolocateBtn"),
     workspace: document.getElementById("workspace"),
     mobileViewBtns: document.querySelectorAll(".mobile-view-btn"),
+    mapEl: document.getElementById("map"),
+    gmapEl: document.getElementById("gmap"),
+    mapTypeBtns: document.querySelectorAll(".map-type-btn"),
     apiSettingsBtn: document.getElementById("apiSettingsBtn"),
     modeDot: document.getElementById("modeDot"),
     modeLabel: document.getElementById("modeLabel"),
@@ -136,6 +154,7 @@
     closeModalBtn: document.getElementById("closeModalBtn"),
     apiKeyForm: document.getElementById("apiKeyForm"),
     apiKeyInput: document.getElementById("apiKeyInput"),
+    gmapsKeyInput: document.getElementById("gmapsKeyInput"),
     clearApiKeyBtn: document.getElementById("clearApiKeyBtn"),
     toast: document.getElementById("toast"),
   };
@@ -247,10 +266,11 @@
   }
 
   /* --------------------------------------------------------------------------
-     Map Initialization & Tile Theme
+     Map Initialization (Google Maps JS API + Leaflet Fallback)
      -------------------------------------------------------------------------- */
 
-  function initMap() {
+  function initLeafletMap() {
+    if (map) return;
     map = L.map("map", {
       center: [state.lat, state.lng],
       zoom: 13,
@@ -261,6 +281,7 @@
     applyMapTiles();
 
     map.on("moveend", () => {
+      if (state.mapEngine !== "leaflet") return;
       if (suppressMoveEnd) {
         suppressMoveEnd = false;
         return;
@@ -273,18 +294,222 @@
     });
   }
 
+  function loadGoogleMapsBootstrap(apiKey) {
+    return new Promise((resolve, reject) => {
+      if (window.google && window.google.maps && window.google.maps.importLibrary) {
+        resolve();
+        return;
+      }
+      // Official Maps JavaScript API dynamic library import loader
+      ((g) => {
+        var h, a, k, p = "The Google Maps JavaScript API", c = "google", l = "importLibrary", q = "__ib__", m = document, b = window;
+        b = b[c] || (b[c] = {});
+        var d = b.maps || (b.maps = {}), r = new Set(), e = new URLSearchParams(),
+          u = () => h || (h = new Promise(async (f, n) => {
+            await (a = m.createElement("script"));
+            e.set("libraries", [...r] + "");
+            for (k in g) e.set(k.replace(/[A-Z]/g, (t) => "_" + t[0].toLowerCase()), g[k]);
+            e.set("callback", c + ".maps." + q);
+            a.src = `https://maps.${c}apis.com/maps/api/js?` + e;
+            d[q] = f;
+            a.onerror = () => (h = n(Error(p + " could not load.")));
+            a.nonce = m.querySelector("script[nonce]")?.nonce || "";
+            m.head.append(a);
+          }));
+        d[l] ? console.warn(p + " only loads once.") : (d[l] = (f, ...n) => r.add(f) && u().then(() => d[l](f, ...n)));
+      })({
+        key: apiKey,
+        v: "weekly",
+        language: "en",
+        region: "DE",
+      });
+
+      resolve();
+    });
+  }
+
+  async function initGoogleMap(apiKey) {
+    // Graceful fallback if the provided Google Maps API key fails auth
+    window.gm_authFailure = () => {
+      console.warn("Google Maps authentication failed — falling back to OpenStreetMap / Esri.");
+      switchToLeafletEngine();
+      showToast("Google Maps key rejected — switched to fallback map");
+    };
+
+    try {
+      await loadGoogleMapsBootstrap(apiKey);
+      const { Map: GoogleMap, Circle } = await google.maps.importLibrary("maps");
+      const { AdvancedMarkerElement } = await google.maps.importLibrary("marker");
+
+      GMapCircleClass = Circle;
+      GMapAdvancedMarkerClass = AdvancedMarkerElement;
+      gmapLoadedKey = apiKey;
+
+      dom.mapEl.classList.add("hidden");
+      dom.gmapEl.classList.remove("hidden");
+      state.mapEngine = "google";
+
+      const targetZoom = state.radius <= 3 ? 14 : state.radius <= 7 ? 13 : state.radius <= 14 ? 12 : 11;
+      const mapTypeId = state.mapViewType === "satellite" ? "hybrid" : "roadmap";
+
+      if (!gmap) {
+        gmap = new GoogleMap(dom.gmapEl, {
+          center: { lat: state.lat, lng: state.lng },
+          zoom: targetZoom,
+          mapId: "DEMO_MAP_ID",
+          mapTypeId,
+          mapTypeControl: false,
+          fullscreenControl: false,
+          streetViewControl: true,
+          zoomControl: true,
+          gestureHandling: "greedy",
+          internalUsageAttributionIds: ["gmp_git_agentskills_v1"],
+        });
+
+        gmap.addListener("dragend", () => {
+          if (state.mapEngine !== "google") return;
+          const center = gmap.getCenter();
+          if (!center) return;
+          const movedKm = haversineKm(state.lat, state.lng, center.lat(), center.lng());
+          if (movedKm > 0.6) {
+            dom.searchAreaBtn.classList.remove("hidden");
+          }
+        });
+      } else {
+        gmap.setMapTypeId(mapTypeId);
+        gmap.setCenter({ lat: state.lat, lng: state.lng });
+        gmap.setZoom(targetZoom);
+      }
+
+      updateRadiusCircle();
+      renderUserLocationMarker();
+      renderAll();
+      return true;
+    } catch (err) {
+      console.warn("Failed to initialize Google Maps:", err);
+      switchToLeafletEngine();
+      showToast("Could not load Google Maps — using fallback map");
+      return false;
+    }
+  }
+
+  function switchToLeafletEngine() {
+    state.mapEngine = "leaflet";
+    dom.gmapEl.classList.add("hidden");
+    dom.mapEl.classList.remove("hidden");
+    initLeafletMap();
+    applyMapTiles();
+    if (map) {
+      setTimeout(() => map.invalidateSize(), 60);
+    }
+    updateRadiusCircle();
+    renderUserLocationMarker();
+    renderAll();
+  }
+
+  async function initMap() {
+    initLeafletMap();
+    if (state.gmapsKey.trim()) {
+      await initGoogleMap(state.gmapsKey.trim());
+    }
+    syncMapTypeButtons();
+  }
+
+  function syncMapTypeButtons() {
+    dom.mapTypeBtns.forEach((btn) => {
+      const active = btn.dataset.mapType === state.mapViewType;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+  }
+
+  function setMapViewType(viewType) {
+    state.mapViewType = viewType === "satellite" ? "satellite" : "map";
+    localStorage.setItem(STORAGE_KEYS.mapViewType, state.mapViewType);
+    syncMapTypeButtons();
+
+    if (state.mapEngine === "google" && gmap) {
+      gmap.setMapTypeId(state.mapViewType === "satellite" ? "hybrid" : "roadmap");
+    } else {
+      applyMapTiles();
+    }
+  }
+
   function applyMapTiles() {
     if (!map) return;
     if (tileLayer) {
       map.removeLayer(tileLayer);
     }
-    tileLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      maxZoom: 19,
-    }).addTo(map);
+
+    const isSatellite = state.mapViewType === "satellite";
+    dom.mapEl.classList.toggle("satellite-mode", isSatellite);
+
+    if (isSatellite) {
+      tileLayer = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        {
+          attribution: "Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics",
+          maxZoom: 19,
+        }
+      ).addTo(map);
+    } else {
+      tileLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        maxZoom: 19,
+      }).addTo(map);
+    }
+  }
+
+  function setMapViewCenter(lat, lng, zoom) {
+    if (state.mapEngine === "google" && gmap) {
+      gmap.setCenter({ lat, lng });
+      if (typeof zoom === "number") gmap.setZoom(zoom);
+    } else if (map) {
+      suppressMoveEnd = true;
+      map.setView([lat, lng], zoom, { animate: true });
+    }
+  }
+
+  function panMapTo(lat, lng) {
+    if (state.mapEngine === "google" && gmap) {
+      gmap.panTo({ lat, lng });
+    } else if (map) {
+      suppressMoveEnd = true;
+      map.panTo([lat, lng], { animate: true, duration: 0.4 });
+    }
+  }
+
+  function getActiveMapCenter() {
+    if (state.mapEngine === "google" && gmap) {
+      const c = gmap.getCenter();
+      return c ? { lat: c.lat(), lng: c.lng() } : { lat: state.lat, lng: state.lng };
+    }
+    if (map) {
+      const c = map.getCenter();
+      return { lat: c.lat, lng: c.lng };
+    }
+    return { lat: state.lat, lng: state.lng };
   }
 
   function updateRadiusCircle() {
+    if (state.mapEngine === "google" && gmap && GMapCircleClass) {
+      if (gmapRadiusCircle) {
+        gmapRadiusCircle.setMap(null);
+      }
+      gmapRadiusCircle = new GMapCircleClass({
+        map: gmap,
+        center: { lat: state.lat, lng: state.lng },
+        radius: state.radius * 1000,
+        strokeColor: "#2563eb",
+        strokeWeight: 1.5,
+        strokeOpacity: 0.4,
+        fillColor: "#2563eb",
+        fillOpacity: 0.06,
+        clickable: false,
+      });
+      return;
+    }
+
     if (!map) return;
     if (radiusCircle) {
       map.removeLayer(radiusCircle);
@@ -374,10 +599,9 @@
     updateModeBadge();
     updateRadiusCircle();
 
-    if (recenterMap && map) {
-      suppressMoveEnd = true;
+    if (recenterMap) {
       const targetZoom = state.radius <= 3 ? 14 : state.radius <= 7 ? 13 : state.radius <= 14 ? 12 : 11;
-      map.setView([state.lat, state.lng], targetZoom, { animate: true });
+      setMapViewCenter(state.lat, state.lng, targetZoom);
     }
 
     const now = new Date();
@@ -579,6 +803,42 @@
   }
 
   function renderMapMarkers(stations, stats) {
+    if (state.mapEngine === "google" && gmap && GMapAdvancedMarkerClass) {
+      gmapMarkersById.forEach((m) => {
+        m.map = null;
+      });
+      gmapMarkersById.clear();
+
+      stations.forEach((st) => {
+        if (typeof st.lat !== "number" || typeof st.lng !== "number") return;
+
+        const price = st[state.fuel];
+        const tier = getPriceTier(price, stats, st.isOpen);
+        const isSelected = st.id === state.selectedId;
+
+        const pill = document.createElement("div");
+        pill.className = `price-pill gmap-pill ${tier} ${isSelected ? "selected" : ""}`;
+        pill.innerHTML = formatPriceHTML(price);
+        pill.title = `${st.name} (${formatPricePlain(price)})`;
+
+        const marker = new GMapAdvancedMarkerClass({
+          map: gmap,
+          position: { lat: st.lat, lng: st.lng },
+          title: st.name,
+          zIndex: isSelected ? 1000 : tier === "tier-cheap" ? 300 : 100,
+        });
+        // CF7: prefer marker.append(htmlElement) over assigning to .content
+        marker.append(pill);
+
+        marker.addListener("click", () => {
+          selectStation(st.id, { scrollList: true, panMap: false });
+        });
+
+        gmapMarkersById.set(st.id, marker);
+      });
+      return;
+    }
+
     if (!map) return;
 
     markersById.forEach((m) => map.removeLayer(m));
@@ -626,9 +886,8 @@
     renderAll();
     renderDetailDrawer(station, stats);
 
-    if (panMap && map && typeof station.lat === "number" && typeof station.lng === "number") {
-      suppressMoveEnd = true;
-      map.panTo([station.lat, station.lng], { animate: true, duration: 0.4 });
+    if (panMap && typeof station.lat === "number" && typeof station.lng === "number") {
+      panMapTo(station.lat, station.lng);
     }
 
     if (scrollList) {
@@ -749,9 +1008,47 @@
   }
 
   function renderUserLocationMarker() {
-    if (!map || !state.userLocation) return;
+    if (!state.userLocation) return;
 
     const { lat, lng, accuracy } = state.userLocation;
+
+    if (state.mapEngine === "google" && gmap && GMapAdvancedMarkerClass) {
+      if (gmapUserAccuracyCircle) {
+        gmapUserAccuracyCircle.setMap(null);
+      }
+      if (gmapUserMarker) {
+        gmapUserMarker.map = null;
+      }
+
+      if (typeof accuracy === "number" && accuracy > 0 && GMapCircleClass) {
+        gmapUserAccuracyCircle = new GMapCircleClass({
+          map: gmap,
+          center: { lat, lng },
+          radius: Math.min(accuracy, 400),
+          strokeColor: "#2563eb",
+          strokeWeight: 1,
+          strokeOpacity: 0.35,
+          fillColor: "#3b82f6",
+          fillOpacity: 0.14,
+          clickable: false,
+        });
+      }
+
+      const dotEl = document.createElement("div");
+      dotEl.className = "user-location-dot gmap-dot";
+      dotEl.title = "Your current location";
+
+      gmapUserMarker = new GMapAdvancedMarkerClass({
+        map: gmap,
+        position: { lat, lng },
+        title: "Your location",
+        zIndex: 1500,
+      });
+      gmapUserMarker.append(dotEl);
+      return;
+    }
+
+    if (!map) return;
 
     if (userAccuracyCircle) {
       map.removeLayer(userAccuracyCircle);
@@ -853,6 +1150,13 @@
     dom.geolocateBtn.addEventListener("click", useGeolocation);
     dom.mapGeolocateBtn?.addEventListener("click", useGeolocation);
 
+    // Map / Satellite View Switcher
+    dom.mapTypeBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setMapViewType(btn.dataset.mapType);
+      });
+    });
+
     // Mobile view switcher (Split / List / Map)
     dom.mobileViewBtns.forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -937,7 +1241,7 @@
 
     // Map "Search this area"
     dom.searchAreaBtn.addEventListener("click", () => {
-      const center = map.getCenter();
+      const center = getActiveMapCenter();
       state.lat = center.lat;
       state.lng = center.lng;
       fetchStations({ recenterMap: false });
@@ -975,6 +1279,7 @@
     // API Key Modal
     dom.apiSettingsBtn.addEventListener("click", () => {
       dom.apiKeyInput.value = state.apiKey;
+      dom.gmapsKeyInput.value = state.gmapsKey;
       dom.apiModal.classList.remove("hidden");
       dom.apiKeyInput.focus();
     });
@@ -984,20 +1289,46 @@
     dom.apiModal.addEventListener("click", (e) => {
       if (e.target === dom.apiModal) dom.apiModal.classList.add("hidden");
     });
-    dom.apiKeyForm.addEventListener("submit", (e) => {
+    dom.apiKeyForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       state.apiKey = dom.apiKeyInput.value.trim();
+      const newGmapsKey = dom.gmapsKeyInput.value.trim();
+      const gmapsChanged = newGmapsKey !== state.gmapsKey;
+      state.gmapsKey = newGmapsKey;
+
       localStorage.setItem(STORAGE_KEYS.apiKey, state.apiKey);
+      localStorage.setItem(STORAGE_KEYS.gmapsKey, state.gmapsKey);
       dom.apiModal.classList.add("hidden");
-      showToast(state.apiKey ? "Connecting with your Tankerkönig API key…" : "Switched to Demo Mode");
+
+      if (gmapsChanged) {
+        if (state.gmapsKey) {
+          if (gmapLoadedKey && gmapLoadedKey !== state.gmapsKey) {
+            showToast("Reloading to apply new Google Maps API key…");
+            setTimeout(() => window.location.reload(), 600);
+            return;
+          }
+          showToast("Loading Google Maps…");
+          await initGoogleMap(state.gmapsKey);
+        } else {
+          switchToLeafletEngine();
+          showToast("Switched to OpenStreetMap / Esri Satellite");
+        }
+      } else {
+        showToast(state.apiKey ? "Saved settings — connecting live…" : "Saved settings (Demo Prices)");
+      }
+
       fetchStations({ recenterMap: false });
     });
     dom.clearApiKeyBtn.addEventListener("click", () => {
       state.apiKey = "";
+      state.gmapsKey = "";
       localStorage.removeItem(STORAGE_KEYS.apiKey);
+      localStorage.removeItem(STORAGE_KEYS.gmapsKey);
       dom.apiKeyInput.value = "";
+      dom.gmapsKeyInput.value = "";
       dom.apiModal.classList.add("hidden");
-      showToast("Switched to Demo Mode");
+      switchToLeafletEngine();
+      showToast("Reset to default Demo Mode & fallback map");
       fetchStations({ recenterMap: false });
     });
 
